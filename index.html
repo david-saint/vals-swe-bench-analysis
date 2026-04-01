@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SWE-bench — Model Performance</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300;12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    :root {
+      --bg:       #F7F5F0;
+      --surface:  #FFFFFF;
+      --border:   #DEDAD2;
+      --text:     #1A1A1A;
+      --muted:    #8A8680;
+      --faint:    #C8C4BC;
+    }
+
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html {
+      height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ─────────────────────────────── */
+    header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding: 28px 44px 22px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    h1 {
+      font-family: 'Bricolage Grotesque', sans-serif;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.4px;
+      line-height: 1;
+    }
+
+    .sub {
+      margin-top: 7px;
+      font-size: 9.5px;
+      color: var(--muted);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .hint {
+      font-size: 9.5px;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+      text-align: right;
+      line-height: 1.75;
+    }
+
+    /* ── Chart ──────────────────────────────── */
+    #chart-wrap {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      position: relative;
+    }
+
+    #chart-svg { display: block; }
+
+    .grid line {
+      stroke: var(--border);
+      stroke-dasharray: 2 5;
+    }
+    .grid .domain { display: none; }
+
+    .axis text {
+      fill: var(--muted);
+      font-size: 9px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .axis .domain { stroke: var(--border); }
+    .axis line     { stroke: var(--border); }
+
+    .ax-label {
+      fill: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .bubble { cursor: crosshair; }
+
+    /* ── Tooltip ────────────────────────────── */
+    #tip {
+      position: fixed;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 13px 15px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.1s;
+      z-index: 200;
+      min-width: 198px;
+    }
+
+    #tip .t-name {
+      font-family: 'Bricolage Grotesque', sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.2;
+      margin-bottom: 3px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.10);
+    }
+
+    #tip .t-provider {
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 11px;
+    }
+
+    #tip table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+
+    #tip td {
+      padding: 2.5px 0;
+      font-size: 10.5px;
+      vertical-align: top;
+    }
+
+    #tip td:first-child {
+      color: var(--muted);
+      font-size: 9px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding-right: 14px;
+      white-space: nowrap;
+    }
+
+    #tip .t-pareto {
+      margin-top: 10px;
+      padding-top: 9px;
+      border-top: 1px solid var(--border);
+      font-size: 9px;
+      letter-spacing: 0.08em;
+    }
+
+    #tip .t-hide-hint {
+      margin-top: 8px;
+      font-size: 9px;
+      color: var(--faint);
+      letter-spacing: 0.06em;
+    }
+
+    /* ── Legend ─────────────────────────────── */
+    footer {
+      padding: 0 44px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+
+    #legend {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px 0;
+      padding: 12px 0;
+    }
+
+    /* ── Hidden model chips ──────────────────── */
+    #hidden-row {
+      display: none;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 5px 6px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .h-label {
+      font-size: 9px;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      flex-shrink: 0;
+      align-self: center;
+      margin-right: 4px;
+    }
+
+    .h-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 9px;
+      padding: 3px 6px 3px 7px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.1s, color 0.1s;
+    }
+
+    .h-chip:hover { border-color: var(--muted); color: var(--text); }
+
+    .h-chip-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .h-chip-x {
+      font-size: 11px;
+      line-height: 1;
+      opacity: 0.45;
+      margin-left: 2px;
+    }
+
+    .h-reset {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+      white-space: nowrap;
+      align-self: center;
+      margin-left: 4px;
+    }
+
+    .h-reset:hover { color: var(--text); }
+
+    .l-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 9.5px;
+      color: var(--muted);
+      margin-right: 18px;
+      white-space: nowrap;
+    }
+
+    .l-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .l-sep {
+      width: 1px;
+      height: 14px;
+      background: var(--border);
+      margin: 0 16px 0 0;
+      flex-shrink: 0;
+    }
+
+    .l-note {
+      font-size: 9px;
+      color: var(--faint);
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      margin-left: auto;
+    }
+
+    .l-item[data-provider] {
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 0.15s;
+    }
+
+    .l-item[data-provider]:hover { opacity: 0.7; }
+
+    .l-item[data-provider].off {
+      opacity: 0.28;
+    }
+
+    .l-item[data-provider].off .l-dot {
+      background: var(--faint) !important;
+    }
+
+    /* ── Header buttons ─────────────────────── */
+    .btn-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .hdr-btn {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: none;
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s;
+      white-space: nowrap;
+    }
+
+    .hdr-btn:hover {
+      border-color: var(--muted);
+      color: var(--text);
+    }
+
+    #y-toggle.fit {
+      border-color: var(--text);
+      color: var(--text);
+    }
+
+    /* ── Slide-out Panel ─────────────────────── */
+    #table-panel {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 900px;
+      max-width: 95vw;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      box-shadow: -4px 0 24px rgba(0,0,0,0.08);
+      transform: translateX(100%);
+      transition: transform 0.3s ease;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #table-panel.open {
+      transform: translateX(0);
+    }
+
+    #tp-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    #tp-header h2 {
+      font-family: 'Bricolage Grotesque', sans-serif;
+      font-size: 16px;
+      font-weight: 600;
+      margin: 0;
+    }
+
+    .tp-actions {
+      display: flex;
+      gap: 12px;
+    }
+
+    .table-container {
+      flex: 1;
+      overflow: auto;
+      padding: 24px;
+      background: var(--surface);
+    }
+
+    .topsis-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10px;
+    }
+
+    .topsis-table th, .topsis-table td {
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .topsis-table th:nth-child(1), .topsis-table td:nth-child(1),
+    .topsis-table th:nth-child(2), .topsis-table td:nth-child(2) {
+      text-align: left;
+    }
+
+    .topsis-table th {
+      background: #F0EDE5;
+      color: var(--text);
+      font-weight: 500;
+      cursor: pointer;
+      position: sticky;
+      top: -24px;
+      z-index: 10;
+      user-select: none;
+    }
+
+    .topsis-table th:hover {
+      background: #E8E4DB;
+    }
+
+    .topsis-table tr:hover td {
+      background-color: rgba(0,0,0,0.02);
+    }
+
+    /* Keep cell background intact on hover for color-coded cells */
+    .topsis-table tr:hover td.colored-cell {
+      background-color: inherit;
+      filter: brightness(0.95);
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>SWE-bench Verified</h1>
+    <div class="sub">37 models &nbsp;·&nbsp; accuracy vs cost &nbsp;·&nbsp; bubble size = latency</div>
+  </div>
+  <div class="hint">
+    bright ring = pareto-optimal<br>
+    hover for details
+    <div class="btn-row">
+      <button id="y-toggle" class="hdr-btn">Y: full range</button>
+      <button id="export-btn" class="hdr-btn">↓ PNG</button>
+      <button id="topsis-btn" class="hdr-btn">📊 TOPSIS</button>
+    </div>
+  </div>
+</header>
+
+<div id="chart-wrap">
+  <svg id="chart-svg"></svg>
+</div>
+
+<div id="tip">
+  <div class="t-name" id="t-name"></div>
+  <div class="t-provider" id="t-provider"></div>
+  <table>
+    <tr><td>Accuracy</td><td id="t-acc"></td></tr>
+    <tr><td>Cost / test</td><td id="t-cost"></td></tr>
+    <tr><td>Latency</td><td id="t-lat"></td></tr>
+  </table>
+  <div class="t-pareto" id="t-pareto" style="display:none"></div>
+  <div class="t-hide-hint">click to hide</div>
+</div>
+
+<div id="table-panel">
+  <div id="tp-header">
+    <h2>TOPSIS Model Performance</h2>
+    <div class="tp-actions">
+      <button id="export-table-btn" class="hdr-btn">↓ PNG</button>
+      <button id="close-table-btn" class="hdr-btn">Close</button>
+    </div>
+  </div>
+  <div class="table-container">
+    <table class="topsis-table" id="topsis-table">
+      <thead>
+        <tr>
+          <th data-col="rank">Rank</th>
+          <th data-col="name">Name</th>
+          <th data-col="accuracy">Accuracy</th>
+          <th data-col="cost">Cost</th>
+          <th data-col="latency">Latency</th>
+          <th data-col="distAccCost" title="Distance: Accuracy vs Cost">Dist: Acc/Cost</th>
+          <th data-col="distAccLat" title="Distance: Accuracy vs Latency">Dist: Acc/Lat</th>
+          <th data-col="distCostLat" title="Distance: Cost vs Latency">Dist: Cost/Lat</th>
+          <th data-col="composite3D" title="3D Composite Score">3D Composite</th>
+        </tr>
+      </thead>
+      <tbody id="topsis-tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<footer>
+  <div id="hidden-row"></div>
+  <div id="legend"></div>
+</footer>
+
+<script>
+// ── Data ────────────────────────────────────────────────────────────────────
+const MODELS = [
+  {rank:1,  name:"Gemini 3.1 Pro Preview",     provider:"Google",     accuracy:78.8, cost:0.783381, latency:312.26, badge:"best accuracy"},
+  {rank:2,  name:"Claude Opus 4.6 Thinking",   provider:"Anthropic",  accuracy:78.2, cost:1.216469, latency:350.76},
+  {rank:3,  name:"GPT-5.4",                    provider:"OpenAI",     accuracy:78.2, cost:0.801134, latency:307.12},
+  {rank:4,  name:"GPT-5.3 Codex",              provider:"OpenAI",     accuracy:78.0, cost:0.455384, latency:246.53},
+  {rank:5,  name:"Claude Sonnet 4.6",          provider:"Anthropic",  accuracy:77.4, cost:1.303853, latency:511.79},
+  {rank:6,  name:"Claude Opus 4.5 Thinking",   provider:"Anthropic",  accuracy:76.4, cost:1.054837, latency:320.54},
+  {rank:7,  name:"Gemini 3 Pro",               provider:"Google",     accuracy:76.4, cost:0.771547, latency:394.49},
+  {rank:8,  name:"GPT-5.2",                    provider:"OpenAI",     accuracy:75.8, cost:1.453372, latency:640.47},
+  {rank:9,  name:"Gemini 3 Flash",             provider:"Google",     accuracy:75.0, cost:0.280231, latency:285.22},
+  {rank:10, name:"MiniMax-M2.1",               provider:"MiniMax",    accuracy:74.8, cost:0.439041, latency:386.26},
+  {rank:11, name:"MiniMax-M2.5",               provider:"MiniMax",    accuracy:74.2, cost:0.456928, latency:402.94},
+  {rank:12, name:"MiniMax-M2.7",               provider:"MiniMax",    accuracy:73.8, cost:0.466052, latency:885.69},
+  {rank:13, name:"GPT-5.4 Mini",               provider:"OpenAI",     accuracy:73.0, cost:0.511052, latency:326.46},
+  {rank:14, name:"GPT-5.2 Codex",              provider:"OpenAI",     accuracy:72.4, cost:0.311527, latency:188.40},
+  {rank:15, name:"Grok 4.20 Reasoning",        provider:"xAI",        accuracy:72.2, cost:0.515946, latency:134.76},
+  {rank:16, name:"GLM-5 Thinking",             provider:"zAI",        accuracy:71.4, cost:0.448911, latency:513.84},
+  {rank:17, name:"Qwen 3.5 Plus",              provider:"Alibaba",    accuracy:71.2, cost:0.963553, latency:496.24},
+  {rank:18, name:"Claude Sonnet 4.5 Thinking", provider:"Anthropic",  accuracy:70.0, cost:0.807156, latency:360.56},
+  {rank:19, name:"Kimi K2.5",                  provider:"Moonshot AI",accuracy:70.0, cost:0.167669, latency:339.24},
+  {rank:20, name:"GPT-5.1",                    provider:"OpenAI",     accuracy:69.8, cost:0.713431, latency:500.65},
+  {rank:21, name:"GPT-5.4 Nano",               provider:"OpenAI",     accuracy:69.8, cost:0.097712, latency:262.55},
+  {rank:22, name:"GLM-4.7",                    provider:"zAI",        accuracy:69.4, cost:0.203695, latency:365.80},
+  {rank:23, name:"GPT-5",                      provider:"OpenAI",     accuracy:69.0, cost:0.270290, latency:232.84},
+  {rank:24, name:"DeepSeek V3.2 Thinking",     provider:"DeepSeek",   accuracy:67.6, cost:0.672838, latency:533.04},
+  {rank:25, name:"Claude Haiku 4.5 Thinking",  provider:"Anthropic",  accuracy:66.6, cost:0.366229, latency:242.17},
+  {rank:26, name:"Qwen 3.5 Flash",             provider:"Alibaba",    accuracy:64.4, cost:0.263227, latency:363.10},
+  {rank:27, name:"Gemini 3.1 Flash Lite",      provider:"Google",     accuracy:62.8, cost:0.105389, latency:132.94},
+  {rank:28, name:"Devstral 2",                 provider:"Mistral",    accuracy:62.8, cost:0.747244, latency:243.52},
+  {rank:29, name:"GPT-5 Mini",                 provider:"OpenAI",     accuracy:60.8, cost:0.050393, latency:187.13},
+  {rank:30, name:"Kimi K2 Thinking",           provider:"Moonshot AI",accuracy:60.2, cost:0.366026, latency:1632.21},
+  {rank:31, name:"Grok 4",                     provider:"xAI",        accuracy:57.8, cost:1.415174, latency:587.94},
+  {rank:32, name:"Gemini 2.5 Pro",             provider:"Google",     accuracy:54.4, cost:0.351578, latency:207.79},
+  {rank:33, name:"Grok 4 Fast Reasoning",      provider:"xAI",        accuracy:45.4, cost:0.050771, latency:125.81, badge:"lowest latency"},
+  {rank:34, name:"Grok 4.1 Fast Reasoning",    provider:"xAI",        accuracy:41.4, cost:0.027516, latency:138.42, badge:"lowest cost"},
+  {rank:35, name:"Mistral Large 3",            provider:"Mistral",    accuracy:41.4, cost:0.321666, latency:186.95},
+  {rank:36, name:"GPT OSS 120B",               provider:"OpenAI",     accuracy:33.6, cost:0.171583, latency:256.46},
+  {rank:37, name:"Command A",                  provider:"Cohere",     accuracy:7.8,  cost:0.210240, latency:227.53},
+];
+
+const COLORS = {
+  "Google":     "#2A74C0",
+  "Anthropic":  "#C4621A",
+  "OpenAI":     "#1A9E68",
+  "MiniMax":    "#7040B8",
+  "xAI":        "#C03030",
+  "Alibaba":    "#B88A10",
+  "Moonshot AI":"#1898A8",
+  "zAI":        "#B83080",
+  "DeepSeek":   "#4830B8",
+  "Mistral":    "#5A8A10",
+  "Cohere":     "#707070",
+};
+
+// ── Pareto computation ───────────────────────────────────────────────────────
+// A model is Pareto-optimal if no other model has ≥ accuracy, ≤ cost, ≤ latency
+// with at least one strictly better.
+function markPareto(models) {
+  return models.map(m => {
+    const dominated = models.some(o =>
+      o !== m &&
+      o.accuracy >= m.accuracy &&
+      o.cost     <= m.cost &&
+      o.latency  <= m.latency &&
+      (o.accuracy > m.accuracy || o.cost < m.cost || o.latency < m.latency)
+    );
+    return { ...m, pareto: !dominated };
+  });
+}
+
+// ── Provider filter state ────────────────────────────────────────────────────
+const hiddenProviders = new Set();
+const hiddenModels = new Set();
+let fitY = false;
+
+document.getElementById('y-toggle').addEventListener('click', function() {
+  fitY = !fitY;
+  this.textContent = fitY ? 'Y: fit to data' : 'Y: full range';
+  this.classList.toggle('fit', fitY);
+  render();
+});
+
+function getVisibleData() {
+  const visible = MODELS.filter(d =>
+    !hiddenProviders.has(d.provider) && !hiddenModels.has(d.name)
+  );
+  return markPareto(visible);
+}
+
+function renderHiddenChips() {
+  const row = document.getElementById('hidden-row');
+  row.innerHTML = '';
+  if (hiddenModels.size === 0) { row.style.display = 'none'; return; }
+  row.style.display = 'flex';
+
+  const label = document.createElement('span');
+  label.className = 'h-label';
+  label.textContent = 'Hidden:';
+  row.appendChild(label);
+
+  hiddenModels.forEach(name => {
+    const m = MODELS.find(m => m.name === name);
+    const chip = document.createElement('div');
+    chip.className = 'h-chip';
+    chip.innerHTML = `<span class="h-chip-dot" style="background:${COLORS[m.provider]}"></span>${name}<span class="h-chip-x">×</span>`;
+    chip.addEventListener('click', () => { hiddenModels.delete(name); renderHiddenChips(); render(); });
+    row.appendChild(chip);
+  });
+
+  const reset = document.createElement('button');
+  reset.className = 'h-reset';
+  reset.textContent = 'reset all';
+  reset.addEventListener('click', () => { hiddenModels.clear(); renderHiddenChips(); render(); });
+  row.appendChild(reset);
+}
+
+// ── Legend ───────────────────────────────────────────────────────────────────
+const legend = document.getElementById('legend');
+const providers = [...new Set(MODELS.map(d => d.provider))];
+
+providers.forEach(p => {
+  const el = document.createElement('div');
+  el.className = 'l-item';
+  el.dataset.provider = p;
+  el.innerHTML = `<div class="l-dot" style="background:${COLORS[p]}"></div>${p}`;
+  el.addEventListener('click', () => {
+    if (hiddenProviders.has(p)) {
+      hiddenProviders.delete(p);
+      el.classList.remove('off');
+    } else {
+      hiddenProviders.add(p);
+      el.classList.add('off');
+    }
+    render();
+  });
+  legend.appendChild(el);
+});
+
+const sep = document.createElement('div');
+sep.className = 'l-sep';
+legend.appendChild(sep);
+const note = document.createElement('div');
+note.className = 'l-note';
+note.textContent = 'bubble size ∝ latency · click provider to filter';
+legend.appendChild(note);
+
+// ── Chart ────────────────────────────────────────────────────────────────────
+const tip = document.getElementById('tip');
+
+function render() {
+  const wrap   = document.getElementById('chart-wrap');
+  const W      = wrap.clientWidth;
+  const H      = Math.max(380, wrap.clientHeight > 100 ? wrap.clientHeight : window.innerHeight - 180);
+  const margin = { top: 36, right: 76, bottom: 52, left: 104 };
+  const w      = W - margin.left - margin.right;
+  const h      = H - margin.top  - margin.bottom;
+
+  const DATA = getVisibleData();
+  const visibleCount = DATA.length;
+  document.querySelector('.sub').textContent =
+    `${visibleCount} / 37 models · accuracy vs cost · bubble size = latency`;
+
+  const svg = d3.select('#chart-svg').attr('width', W).attr('height', H);
+  svg.selectAll('*').remove();
+
+  const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+
+  // Scales
+  const xScale = d3.scaleLog()
+    .domain([0.022, 2.2])
+    .range([0, w])
+    .clamp(true);
+
+  const accuracies = DATA.map(d => d.accuracy);
+  const yMin = d3.min(accuracies);
+  const yMax = d3.max(accuracies);
+  const yPad = (yMax - yMin) * 0.10;
+  const yDomain = fitY
+    ? [Math.max(0, yMin - yPad), Math.min(100, yMax + yPad)]
+    : [0, 87];
+
+  const yScale = d3.scaleLinear()
+    .domain(yDomain)
+    .range([h, 0]);
+
+  const rScale = d3.scaleSqrt()
+    .domain([d3.min(MODELS, d => d.latency), d3.max(MODELS, d => d.latency)])
+    .range([3.5, 22]);
+
+  // ── Optimal quadrant indicator ─────────────────────────────────────────────
+  // Split at median cost & median accuracy of visible data
+  const medCost = d3.median(DATA, d => d.cost);
+  const medAcc  = d3.median(DATA, d => d.accuracy);
+  const qX = xScale(medCost);
+  const qY = yScale(medAcc);
+
+  // Shaded rectangle — top-left is the "optimal zone"
+  g.append('rect')
+    .attr('x', 0).attr('y', 0)
+    .attr('width', qX).attr('height', qY)
+    .style('fill', '#2a8a52')
+    .style('fill-opacity', 0.055)
+    .style('pointer-events', 'none');
+
+  // Grid
+  const xTicks = [0.025, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0];
+
+  g.append('g').attr('class','grid').attr('transform',`translate(0,${h})`)
+    .call(d3.axisBottom(xScale).tickValues(xTicks).tickSize(-h).tickFormat(''))
+    .select('.domain').remove();
+
+  g.append('g').attr('class','grid')
+    .call(d3.axisLeft(yScale).ticks(7).tickSize(-w).tickFormat(''))
+    .select('.domain').remove();
+
+  // Axes
+  g.append('g').attr('class','axis').attr('transform',`translate(0,${h})`)
+    .call(d3.axisBottom(xScale)
+      .tickValues(xTicks)
+      .tickFormat(d => d >= 1 ? `$${d.toFixed(0)}` : d >= 0.1 ? `$${d.toFixed(2)}` : `$${d.toFixed(3)}`));
+
+  g.append('g').attr('class','axis')
+    .call(d3.axisLeft(yScale).ticks(7).tickFormat(d => d + '%'));
+
+  // Axis labels
+  g.append('text').attr('class','ax-label')
+    .attr('x', w / 2).attr('y', h + 44).attr('text-anchor','middle')
+    .text('cost per test (usd, log) ← cheaper');
+
+  g.append('text').attr('class','ax-label')
+    .attr('transform','rotate(-90)')
+    .attr('x', -h / 2).attr('y', -48).attr('text-anchor','middle')
+    .text('accuracy (%) ↑ better');
+
+  // Median reference lines
+  g.append('line')
+    .attr('x1', qX).attr('x2', qX).attr('y1', 0).attr('y2', h)
+    .style('stroke', 'rgba(0,0,0,0.13)')
+    .style('stroke-width', 1)
+    .style('pointer-events', 'none');
+
+  g.append('line')
+    .attr('x1', 0).attr('x2', w).attr('y1', qY).attr('y2', qY)
+    .style('stroke', 'rgba(0,0,0,0.13)')
+    .style('stroke-width', 1)
+    .style('pointer-events', 'none');
+
+  // "Optimal zone" corner label — inside top-left, near the boundary corner
+  g.append('text')
+    .attr('x', Math.min(qX - 8, w - 8))
+    .attr('y', qY - 8)
+    .attr('text-anchor', 'end')
+    .style('fill', '#2a8a52')
+    .style('fill-opacity', 0.55)
+    .style('font-family', "'JetBrains Mono', monospace")
+    .style('font-size', '8.5px')
+    .style('letter-spacing', '0.1em')
+    .style('pointer-events', 'none')
+    .text('OPTIMAL ZONE');
+
+  // Median tick labels on the reference lines
+  g.append('text')
+    .attr('x', qX + 5).attr('y', h - 4)
+    .style('fill', 'rgba(0,0,0,0.25)')
+    .style('font-family', "'JetBrains Mono', monospace")
+    .style('font-size', '8px')
+    .style('pointer-events', 'none')
+    .text('median cost: $' + medCost.toFixed(2));
+
+  g.append('text')
+    .attr('x', w - 4).attr('y', qY - 4)
+    .attr('text-anchor', 'end')
+    .style('fill', 'rgba(0,0,0,0.25)')
+    .style('font-family', "'JetBrains Mono', monospace")
+    .style('font-size', '8px')
+    .style('pointer-events', 'none')
+    .text('median acc: ' + medAcc.toFixed(1) + '%');
+
+  // Pareto frontier step-line
+  const paretoModels = DATA.filter(d => d.pareto).sort((a, b) => a.cost - b.cost);
+
+  if (paretoModels.length > 1) {
+    // Build staircase path: for each consecutive pair, step right then up
+    let pathD = `M ${xScale(paretoModels[0].cost)} ${yScale(paretoModels[0].accuracy)}`;
+    for (let i = 1; i < paretoModels.length; i++) {
+      const prev = paretoModels[i - 1];
+      const curr = paretoModels[i];
+      // horizontal then vertical (step right, then change accuracy)
+      pathD += ` H ${xScale(curr.cost)} V ${yScale(curr.accuracy)}`;
+    }
+
+    g.append('path')
+      .attr('d', pathD)
+      .style('fill', 'none')
+      .style('stroke', 'rgba(0,0,0,0.10)')
+      .style('stroke-width', 1)
+      .style('stroke-dasharray', '3 4');
+  }
+
+  // Sort: non-pareto behind, pareto in front
+  const sorted = [...DATA].sort((a, b) => (a.pareto ? 1 : 0) - (b.pareto ? 1 : 0));
+
+  const groups = g.selectAll('.bg')
+    .data(sorted).enter()
+    .append('g')
+    .attr('transform', d => `translate(${xScale(d.cost)},${yScale(d.accuracy)})`);
+
+  // Pareto outer ring
+  groups.filter(d => d.pareto)
+    .append('circle')
+    .attr('r', d => rScale(d.latency) + 6)
+    .style('fill', 'none')
+    .style('stroke', d => COLORS[d.provider])
+    .style('stroke-width', 0.8)
+    .style('opacity', 0.55)
+    .style('pointer-events', 'none');
+
+  // Bubble
+  groups.append('circle')
+    .attr('class', 'bubble')
+    .attr('r', d => rScale(d.latency))
+    .style('fill', d => COLORS[d.provider])
+    .style('fill-opacity', d => d.pareto ? 0.72 : 0.13)
+    .style('stroke', d => COLORS[d.provider])
+    .style('stroke-width', 1)
+    .style('stroke-opacity', d => d.pareto ? 0.85 : 0.30)
+    .on('mouseover', function(event, d) {
+      const c = COLORS[d.provider];
+      d3.select(this).raise()
+        .transition().duration(70)
+        .attr('r', rScale(d.latency) * 1.28)
+        .style('fill-opacity', 0.92)
+        .style('stroke-opacity', 1);
+
+      document.getElementById('t-name').textContent     = d.name;
+      document.getElementById('t-provider').textContent = d.provider;
+      document.getElementById('t-acc').textContent      = d.accuracy + '%';
+      document.getElementById('t-acc').style.color      = c;
+      document.getElementById('t-cost').textContent     = '$' + d.cost.toFixed(4);
+      document.getElementById('t-cost').style.color     = c;
+      document.getElementById('t-lat').textContent      = Math.round(d.latency) + ' s';
+      document.getElementById('t-lat').style.color      = c;
+
+      const parDiv = document.getElementById('t-pareto');
+      const lines = [];
+      if (d.pareto) lines.push('◆ pareto-optimal');
+      if (d.badge)  lines.push('· ' + d.badge);
+      if (lines.length) {
+        parDiv.textContent  = lines.join('  ');
+        parDiv.style.color  = c;
+        parDiv.style.display = 'block';
+      } else {
+        parDiv.style.display = 'none';
+      }
+
+      tip.style.opacity = '1';
+    })
+    .on('mousemove', function(event) {
+      let x = event.clientX + 18;
+      let y = event.clientY - 12;
+      if (x + 218 > window.innerWidth)  x = event.clientX - 230;
+      if (y + 180 > window.innerHeight) y = event.clientY - 185;
+      tip.style.left = x + 'px';
+      tip.style.top  = y + 'px';
+    })
+    .on('mouseout', function(event, d) {
+      d3.select(this)
+        .transition().duration(70)
+        .attr('r', rScale(d.latency))
+        .style('fill-opacity', d.pareto ? 0.72 : 0.13)
+        .style('stroke-opacity', d.pareto ? 0.85 : 0.30);
+      tip.style.opacity = '0';
+    })
+    .on('click', function(event, d) {
+      tip.style.opacity = '0';
+      hiddenModels.add(d.name);
+      renderHiddenChips();
+      render();
+    });
+
+  // Labels for a handful of anchor models
+  const LABEL_SET = new Set([
+    "Gemini 3.1 Pro Preview",
+    "GPT-5.3 Codex",
+    "Gemini 3 Flash",
+    "GPT-5.2 Codex",
+    "Kimi K2.5",
+    "GPT-5.4 Nano",
+    "Gemini 3.1 Flash Lite",
+    "GPT-5 Mini",
+    "Grok 4.1 Fast Reasoning",
+  ]);
+
+  groups.filter(d => LABEL_SET.has(d.name) && d.pareto)
+    .append('text')
+    .each(function(d) {
+      const r  = rScale(d.latency) + 6;
+      const px = xScale(d.cost);
+      const isRight = px < w * 0.82;
+      d3.select(this)
+        .attr('dx', isRight ?  r + 4 : -(r + 4))
+        .attr('dy', 3.5)
+        .attr('text-anchor', isRight ? 'start' : 'end');
+    })
+    .style('fill', d => COLORS[d.provider])
+    .style('font-size', '8px')
+    .style('font-family', "'JetBrains Mono', monospace")
+    .style('opacity', 0.68)
+    .style('pointer-events', 'none')
+    .text(d => d.name);
+
+  // Update table if it exists and is open
+  const panel = document.getElementById('table-panel');
+  if (typeof renderTopsisTable === 'function' && panel && panel.classList.contains('open')) {
+    renderTopsisTable();
+  }
+}
+
+render();
+window.addEventListener('resize', render);
+
+// ── PNG Export ───────────────────────────────────────────────────────────────
+async function exportImage() {
+  await document.fonts.ready;
+
+  const svgEl = document.getElementById('chart-svg');
+  const W = parseInt(svgEl.getAttribute('width'));
+  const H = parseInt(svgEl.getAttribute('height'));
+  const DPR = window.devicePixelRatio || 1;
+  const P = 28;
+
+  const cs = getComputedStyle(document.documentElement);
+  const bg      = cs.getPropertyValue('--bg').trim();
+  const surface = cs.getPropertyValue('--surface').trim();
+  const border  = cs.getPropertyValue('--border').trim();
+  const textCol = cs.getPropertyValue('--text').trim();
+  const muted   = cs.getPropertyValue('--muted').trim();
+
+  const DATA = getVisibleData();
+  const visProviders = [...new Set(DATA.map(d => d.provider))];
+
+  // Pre-measure how many rows providers will need
+  const meas = document.createElement('canvas').getContext('2d');
+  meas.font = '400 9px "JetBrains Mono", monospace';
+  let pmLx = P, provRows = 1;
+  visProviders.forEach(p => {
+    const iw = 11 + 6 + meas.measureText(p).width + 16;
+    if (pmLx + iw > W - P && pmLx > P) { provRows++; pmLx = P; }
+    pmLx += iw;
+  });
+  const INFO_H = 106 + provRows * 17; // 106 base + 17px per provider row
+
+  // Clone SVG, inject background rect + inline CSS overrides
+  const clone = svgEl.cloneNode(true);
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+
+  const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  bgRect.setAttribute('x', '0'); bgRect.setAttribute('y', '0');
+  bgRect.setAttribute('width', String(W)); bgRect.setAttribute('height', String(H));
+  bgRect.setAttribute('fill', bg);
+  clone.insertBefore(bgRect, clone.firstChild);
+
+  const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+  styleEl.textContent = `
+    .grid line { stroke: ${border}; stroke-dasharray: 2 5; }
+    .grid .domain { display: none; }
+    .axis text { fill: ${muted}; font-size: 9px; font-family: monospace; }
+    .axis .domain { stroke: ${border}; }
+    .axis line { stroke: ${border}; }
+    .ax-label { fill: ${muted}; font-family: monospace; font-size: 9px;
+                letter-spacing: 0.1em; text-transform: uppercase; }
+  `;
+  clone.insertBefore(styleEl, clone.firstChild);
+
+  const svgStr = new XMLSerializer().serializeToString(clone);
+  const svgUrl = URL.createObjectURL(new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' }));
+
+  // Create canvas
+  const canvas = document.createElement('canvas');
+  canvas.width  = W * DPR;
+  canvas.height = (H + INFO_H) * DPR;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(DPR, DPR);
+
+  // ── Info panel ────────────────────────────────────────────────────────────
+  ctx.fillStyle = surface;
+  ctx.fillRect(0, 0, W, INFO_H);
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, INFO_H - 0.5); ctx.lineTo(W, INFO_H - 0.5); ctx.stroke();
+
+  const drawSep = (y) => {
+    ctx.strokeStyle = border; ctx.lineWidth = 1; ctx.globalAlpha = 0.6;
+    ctx.beginPath(); ctx.moveTo(P, y); ctx.lineTo(W - P, y); ctx.stroke();
+    ctx.globalAlpha = 1;
+  };
+
+  // Title
+  ctx.fillStyle = textCol;
+  ctx.font = '700 17px "Bricolage Grotesque", sans-serif';
+  ctx.fillText('SWE-bench Verified', P, 26);
+
+  // Date on the right of title
+  ctx.fillStyle = muted;
+  ctx.font = '400 9px "JetBrains Mono", monospace';
+  const dateStr = new Date().toLocaleDateString('en-US', { year:'numeric', month:'short', day:'numeric' });
+  ctx.textAlign = 'right';
+  ctx.fillText(dateStr, W - P, 26);
+  ctx.textAlign = 'left';
+
+  // Subtitle
+  ctx.fillStyle = muted;
+  ctx.font = '400 9px "JetBrains Mono", monospace';
+  ctx.fillText(`${DATA.length} / 37 models  ·  Y axis: accuracy  ·  X axis: cost per test (log)  ·  source: vals.ai`, P, 40);
+
+  drawSep(51);
+
+  // Provider legend
+  let lx = P, ly = 67;
+  ctx.font = '400 9px "JetBrains Mono", monospace';
+  visProviders.forEach(p => {
+    const tw = ctx.measureText(p).width;
+    const iw = 11 + 6 + tw + 16;
+    if (lx + iw > W - P && lx > P) { lx = P; ly += 17; }
+    ctx.beginPath();
+    ctx.arc(lx + 3.5, ly - 2.5, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS[p]; ctx.fill();
+    ctx.fillStyle = muted;
+    ctx.fillText(p, lx + 11, ly);
+    lx += iw;
+  });
+
+  const sepY2 = ly + 12;
+  drawSep(sepY2);
+
+  // Encoding key row
+  const ky = sepY2 + 16;
+  ctx.font = '400 9px "JetBrains Mono", monospace';
+  let kx = P;
+
+  // Bubble size = latency (three graduated circles)
+  [0.32, 0.60, 1.0].forEach(f => {
+    const r = 3 + f * 7;
+    ctx.beginPath();
+    ctx.arc(kx + r, ky - 3.5, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(120,120,120,0.12)';
+    ctx.strokeStyle = 'rgba(120,120,120,0.35)';
+    ctx.lineWidth = 0.8; ctx.fill(); ctx.stroke();
+    kx += r * 2 + 4;
+  });
+  kx += 5;
+  ctx.fillStyle = muted; ctx.fillText('bubble size = latency', kx, ky);
+  kx += ctx.measureText('bubble size = latency').width + 30;
+
+  // Pareto ring (bubble + outer ring)
+  ctx.beginPath();
+  ctx.arc(kx + 8, ky - 4, 8, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(42,116,192,0.18)';
+  ctx.strokeStyle = COLORS['Google']; ctx.lineWidth = 1;
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(kx + 8, ky - 4, 14, 0, Math.PI * 2);
+  ctx.strokeStyle = COLORS['Google']; ctx.lineWidth = 0.8; ctx.stroke();
+  kx += 30;
+  ctx.fillStyle = muted; ctx.fillText('ring = pareto-optimal', kx, ky);
+  kx += ctx.measureText('ring = pareto-optimal').width + 30;
+
+  // Optimal zone (shaded rect)
+  ctx.fillStyle = 'rgba(42,138,82,0.18)';
+  ctx.fillRect(kx, ky - 9, 14, 11);
+  ctx.strokeStyle = 'rgba(42,138,82,0.4)'; ctx.lineWidth = 0.8;
+  ctx.strokeRect(kx, ky - 9, 14, 11);
+  kx += 18;
+  ctx.fillStyle = muted; ctx.fillText('green zone = optimal quadrant (low cost, high accuracy)', kx, ky);
+
+  // ── Draw SVG chart below info panel ──────────────────────────────────────
+  await new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload  = () => { ctx.drawImage(img, 0, INFO_H); URL.revokeObjectURL(svgUrl); resolve(); };
+    img.onerror = (e) => { URL.revokeObjectURL(svgUrl); reject(e); };
+    img.src = svgUrl;
+  });
+
+  const a = document.createElement('a');
+  a.download = 'swebench-' + new Date().toISOString().slice(0,10) + '.png';
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+}
+
+document.getElementById('export-btn').addEventListener('click', exportImage);
+
+// ── TOPSIS Table Logic ────────────────────────────────────────────────────────
+const topsisBtn = document.getElementById('topsis-btn');
+const closeTableBtn = document.getElementById('close-table-btn');
+const tablePanel = document.getElementById('table-panel');
+const topsisTbody = document.getElementById('topsis-tbody');
+const exportTableBtn = document.getElementById('export-table-btn');
+
+let topsisData = [];
+let sortCol = 'composite3D';
+let sortAsc = true;
+
+function calculateTOPSIS() {
+  const data = getVisibleData();
+  if (data.length === 0) return [];
+
+  const maxAcc = Math.max(...data.map(d => d.accuracy));
+  const minAcc = Math.min(...data.map(d => d.accuracy));
+  const maxCost = Math.max(...data.map(d => d.cost));
+  const minCost = Math.min(...data.map(d => d.cost));
+  const maxLat = Math.max(...data.map(d => d.latency));
+  const minLat = Math.min(...data.map(d => d.latency));
+
+  return data.map(d => {
+    const normAcc = maxAcc !== minAcc ? (maxAcc - d.accuracy) / (maxAcc - minAcc) : 0;
+    const normCost = maxCost !== minCost ? (d.cost - minCost) / (maxCost - minCost) : 0;
+    const normLat = maxLat !== minLat ? (d.latency - minLat) / (maxLat - minLat) : 0;
+
+    const distAccCost = Math.sqrt(Math.pow(normAcc, 2) + Math.pow(normCost, 2));
+    const distAccLat = Math.sqrt(Math.pow(normAcc, 2) + Math.pow(normLat, 2));
+    const distCostLat = Math.sqrt(Math.pow(normCost, 2) + Math.pow(normLat, 2));
+    const composite3D = Math.sqrt(Math.pow(normAcc, 2) + Math.pow(normCost, 2) + Math.pow(normLat, 2));
+
+    return { ...d, distAccCost, distAccLat, distCostLat, composite3D };
+  });
+}
+
+function renderTopsisTable() {
+  topsisData = calculateTOPSIS();
+  
+  topsisData.sort((a, b) => {
+    let valA = a[sortCol];
+    let valB = b[sortCol];
+    if (typeof valA === 'string') valA = valA.toLowerCase();
+    if (typeof valB === 'string') valB = valB.toLowerCase();
+    
+    if (valA < valB) return sortAsc ? -1 : 1;
+    if (valA > valB) return sortAsc ? 1 : -1;
+    return 0;
+  });
+
+  const getMinMax = (col) => {
+    const vals = topsisData.map(d => d[col]);
+    return [Math.min.apply(null, vals), Math.max.apply(null, vals)];
+  };
+
+  const distCols = ['distAccCost', 'distAccLat', 'distCostLat', 'composite3D'];
+  const extents = {};
+  distCols.forEach(col => extents[col] = getMinMax(col));
+
+  const getColor = (val, min, max) => {
+    if (max === min) return d3.interpolateRdYlGn(1);
+    const t = 1 - ((val - min) / (max - min));
+    return d3.interpolateRdYlGn(t);
+  };
+
+  topsisTbody.innerHTML = topsisData.map((d, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td>${d.name}</td>
+      <td>${d.accuracy.toFixed(1)}%</td>
+      <td>$${d.cost.toFixed(4)}</td>
+      <td>${Math.round(d.latency)} s</td>
+      <td class="colored-cell" style="background-color: ${getColor(d.distAccCost, extents.distAccCost[0], extents.distAccCost[1])}">${d.distAccCost.toFixed(3)}</td>
+      <td class="colored-cell" style="background-color: ${getColor(d.distAccLat, extents.distAccLat[0], extents.distAccLat[1])}">${d.distAccLat.toFixed(3)}</td>
+      <td class="colored-cell" style="background-color: ${getColor(d.distCostLat, extents.distCostLat[0], extents.distCostLat[1])}">${d.distCostLat.toFixed(3)}</td>
+      <td class="colored-cell" style="background-color: ${getColor(d.composite3D, extents.composite3D[0], extents.composite3D[1])}">${d.composite3D.toFixed(3)}</td>
+    </tr>
+  `).join('');
+  
+  document.querySelectorAll('#topsis-table th').forEach(th => {
+    const col = th.dataset.col;
+    let text = th.textContent.replace(/ [↑↓]$/, '');
+    if (col === sortCol) {
+      text += sortAsc ? ' ↑' : ' ↓';
+    }
+    th.textContent = text;
+  });
+}
+
+document.querySelectorAll('#topsis-table th').forEach(th => {
+  th.addEventListener('click', () => {
+    const col = th.dataset.col;
+    if (sortCol === col) {
+      sortAsc = !sortAsc;
+    } else {
+      sortCol = col;
+      sortAsc = true;
+    }
+    renderTopsisTable();
+  });
+});
+
+topsisBtn.addEventListener('click', () => {
+  renderTopsisTable();
+  tablePanel.classList.add('open');
+});
+
+closeTableBtn.addEventListener('click', () => {
+  tablePanel.classList.remove('open');
+});
+
+exportTableBtn.addEventListener('click', async () => {
+  if (typeof html2canvas === 'undefined') {
+    alert('html2canvas library is not loaded.');
+    return;
+  }
+  const container = document.querySelector('#table-panel .table-container');
+  const ths = container.querySelectorAll('th');
+  ths.forEach(th => th.style.position = 'static');
+  
+  try {
+    const canvas = await html2canvas(container, {
+      backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--surface').trim()
+    });
+    const a = document.createElement('a');
+    a.download = 'swebench-topsis-table-' + new Date().toISOString().slice(0,10) + '.png';
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+  } catch (err) {
+    console.error('Error exporting table:', err);
+  } finally {
+    ths.forEach(th => th.style.position = 'sticky');
+  }
+});
+</script>
+</body>
+</html>
